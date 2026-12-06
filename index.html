@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>ShortAI</title>
+<style>
+:root{--bg:#14101f;--card:#211a36;--ink:#f6f1ff;--mute:#a79cc4;--hot:#ff4fa3;--lime:#c6ff3d}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Trebuchet MS",system-ui,sans-serif;min-height:100vh;display:grid;place-items:center;padding:24px}
+main{width:100%;max-width:560px}
+h1{font:900 clamp(2.4rem,9vw,3.6rem)/1 "Arial Black",Impact,sans-serif;margin:0 0 8px;letter-spacing:-1px}
+h1 i{font-style:normal;color:var(--lime)}
+p.sub{color:var(--mute);margin:0 0 28px}
+.themes{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
+.themes button{background:var(--card);color:var(--ink);border:2px solid transparent;border-radius:999px;padding:8px 16px;font:inherit;cursor:pointer}
+.themes button[aria-pressed=true]{border-color:var(--hot);background:#3a1f4d}
+textarea,input{width:100%;background:var(--card);color:var(--ink);border:2px solid #34294f;border-radius:14px;padding:14px;font:inherit;margin-bottom:12px}
+textarea{min-height:110px;resize:vertical}
+:focus-visible{outline:3px solid var(--lime);outline-offset:2px}
+.go{width:100%;background:var(--lime);color:#14101f;border:0;border-radius:14px;padding:16px;font:900 1.1rem "Arial Black",sans-serif;cursor:pointer}
+.go:disabled{opacity:.5;cursor:wait}
+#msg{margin-top:16px;min-height:1.5em;color:var(--mute)}
+#msg.ok{color:var(--lime)}#msg.err{color:var(--hot)}
+</style></head><body><main>
+<h1>Short<i>AI</i></h1>
+<p class="sub">Tu écris l'idée, le site fait la vidéo (script, images, voix, sous-titres, musique) et la poste sur ta chaîne YouTube.</p>
+<div class="themes" id="themes" role="group" aria-label="Thème"></div>
+<textarea id="idea" placeholder="Une fraise découvre que son mari banane lui ment depuis dix ans…"></textarea>
+<input id="pw" type="password" placeholder="Mot de passe du site" autocomplete="current-password">
+<button class="go" id="go">Générer et poster</button>
+<div id="msg" role="status"></div>
+</main>
+<script>
+const THEMES=["Fruit 3D","Animaux 3D","Tchiki brr","Humains cartoon","Objets 3D","Roblox"];
+let theme=THEMES[0];
+const box=document.getElementById("themes");
+THEMES.forEach(t=>{const b=document.createElement("button");b.textContent=t;b.setAttribute("aria-pressed",t===theme);
+b.onclick=()=>{theme=t;[...box.children].forEach(c=>c.setAttribute("aria-pressed",c===b))};box.append(b)});
+const msg=(t,c="")=>{const m=document.getElementById("msg");m.textContent=t;m.className=c};
+document.getElementById("pw").value=localStorage.getItem("pw")||"";
+document.getElementById("go").onclick=async e=>{
+ const idea=document.getElementById("idea").value.trim(),password=document.getElementById("pw").value;
+ if(idea.length<10)return msg("Décris ton idée en une ou deux phrases.","err");
+ e.target.disabled=true;msg("Envoi…");
+ try{const r=await fetch("/api/generate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({theme,idea,password})});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(j.error||"Erreur "+r.status);
+  localStorage.setItem("pw",password);
+  msg("C'est lancé. Compte 5 à 10 minutes, la vidéo arrive sur ta chaîne toute seule.","ok");
+ }catch(err){msg(err.message,"err")}
+ e.target.disabled=false};
+</script></body></html>
