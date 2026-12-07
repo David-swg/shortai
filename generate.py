@@ -1,4 +1,4 @@
-"""Pipeline 100 % gratuit : idée -> script (Gemini) -> images (Pollinations) -> voix+sous-titres (Edge-TTS)
+"""Pipeline 100 % gratuit : idée -> script (Groq) -> images (Pollinations) -> voix+sous-titres (Edge-TTS)
 -> montage (FFmpeg) -> upload YouTube. Lancé par GitHub Actions."""
 import asyncio, glob, json, os, random, re, subprocess, sys, time, urllib.parse
 import requests, edge_tts
@@ -16,7 +16,9 @@ STYLES = {
 }
 STYLE = STYLES.get(THEME, STYLES["Fruit 3D"])
 
-def sh(*a): subprocess.run(a, check=True, capture_output=True)
+def sh(*a):
+    p = subprocess.run(a, capture_output=True, text=True)
+    if p.returncode: sys.exit("ERREUR ffmpeg:\n" + p.stderr[-1500:])
 def dur(f): return float(subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", f]))
 
 # 1. Script
@@ -25,11 +27,18 @@ Thème: {THEME}. Idée: {IDEA}
 Réponds UNIQUEMENT en JSON: {{"title": "titre accrocheur FR", "characters": "description visuelle EN précise et fixe de chaque personnage (visage, couleurs, tenue)", "scenes": [{{"narration": "1 ou 2 phrases courtes FR, ton punchy", "visual": "description EN de l'image de la scène"}}]}}
 6 à 8 scènes. Accroche choc dans la première scène, chute dans la dernière."""
 if os.environ.get("GROQ_API_KEY"):  # gratuit, sans carte bancaire
-    r = requests.post("https://api.groq.com/openai/v1/chat/completions", timeout=120,
-        headers={"Authorization": "Bearer " + os.environ["GROQ_API_KEY"]},
-        json={"model": os.environ.get("GROQ_MODEL", "llama-3.3-70b-versatile"), "response_format": {"type": "json_object"},
+    H = {"Authorization": "Bearer " + os.environ["GROQ_API_KEY"]}
+    m = requests.get("https://api.groq.com/openai/v1/models", headers=H, timeout=30)
+    if not m.ok: sys.exit(f"Groq (clé ?) {m.status_code}: {m.text}")
+    bad = ("whisper", "guard", "tts", "orpheus", "playai", "embed", "safeguard", "prompt")
+    ids = [x["id"] for x in m.json()["data"] if not any(b in x["id"] for b in bad)]
+    pref = ["llama-3.3-70b-versatile", "openai/gpt-oss-120b", "openai/gpt-oss-20b", "llama-3.1-8b-instant"]
+    model = os.environ.get("GROQ_MODEL") or next((p for p in pref if p in ids), ids[0])
+    print("modèle Groq :", model)
+    r = requests.post("https://api.groq.com/openai/v1/chat/completions", timeout=120, headers=H,
+        json={"model": model, "response_format": {"type": "json_object"},
               "messages": [{"role": "user", "content": prompt}]})
-    r.raise_for_status()
+    if not r.ok: sys.exit(f"Groq {r.status_code}: {r.text}")
     script = json.loads(r.json()["choices"][0]["message"]["content"])
 else:  # secours : Gemini
     r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{os.environ.get('GEMINI_MODEL', 'gemini-2.5-flash')}:generateContent",
@@ -69,6 +78,8 @@ for i, s in enumerate(script["scenes"]):
     image(i, s["visual"])
     words = asyncio.run(voice(i, s["narration"]))
     d = dur(f"{OUT}/a{i}.mp3") + 0.3
+    if not words:  # secours si Edge-TTS ne renvoie pas les mots
+        ws = s["narration"].split(); words = [(k * (d - 0.3) / len(ws), w) for k, w in enumerate(ws)]
     sh("ffmpeg", "-y", "-i", f"{OUT}/s{i}.jpg", "-i", f"{OUT}/a{i}.mp3",
        "-vf", f"scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,zoompan=z='min(zoom+0.0007,1.15)':d={int(d*30)+2}:s=1080x1920:fps=30,format=yuv420p",
        "-af", "apad=pad_dur=0.3", "-t", f"{d:.2f}", "-r", "30", "-c:v", "libx264", "-preset", "veryfast", "-c:a", "aac", "-ar", "44100", "-ac", "2", f"{OUT}/c{i}.mp4")
